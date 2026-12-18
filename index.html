@@ -1,62 +1,573 @@
-<script>
-  const img = document.getElementById("cardImage");
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Brutal Bash – Matchkort &amp; Uppgraderingar</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="manifest" href="manifest.json">
+  <style>
+    .squad-tabs,
+    .round-controls {
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+      flex-wrap: wrap;
+      margin: 12px 0;
+    }
+    .squad-tab,
+    .round-btn {
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(255, 255, 255, 0.06);
+      color: inherit;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .squad-tab.active,
+    .round-btn.active {
+      outline: 2px solid #ff2a85;
+      background: rgba(255, 42, 133, 0.22);
+    }
+    .round-btn.locked::after {
+      content: " 🔒";
+    }
+    .tab-card-hint {
+      display: block;
+      font-size: 0.78em;
+      opacity: 0.8;
+      font-weight: 400;
+    }
+    .match-tracker {
+      max-width: 540px;
+      margin: 14px auto;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.04);
+    }
+    .match-tracker-title {
+      font-size: 0.9em;
+      font-weight: 700;
+      margin-bottom: 8px;
+      text-align: center;
+    }
+    .vp-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(140px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .vp-box {
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(0, 0, 0, 0.2);
+      text-align: center;
+    }
+    .vp-box label {
+      display: block;
+      font-size: 0.82em;
+      margin-bottom: 6px;
+      opacity: 0.9;
+    }
+    .vp-stepper {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .vp-stepper button {
+      padding: 4px 10px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .vp-stepper input {
+      width: 58px;
+      text-align: center;
+      padding: 5px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(255, 255, 255, 0.08);
+      color: inherit;
+      font-weight: 700;
+    }
+    .round-actions {
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+      margin-top: 10px;
+      flex-wrap: wrap;
+    }
+    .round-history {
+      margin-top: 12px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(0, 0, 0, 0.18);
+      font-size: 0.85em;
+    }
+    .round-history-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 4px 6px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .round-history-row:hover {
+      background: rgba(255, 255, 255, 0.06);
+    }
+    .round-history-row.current {
+      background: rgba(255, 42, 133, 0.16);
+      font-weight: 600;
+    }
+    .match-total-box {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(255, 255, 255, 0.06);
+      text-align: center;
+    }
+    .match-total-score {
+      font-size: 1.05em;
+      font-weight: 700;
+    }
+    .match-winner-status {
+      margin-top: 4px;
+      font-size: 0.9em;
+      font-weight: 600;
+    }
+    .report-preview {
+      margin-top: 10px;
+      font-size: 0.85em;
+      opacity: 0.9;
+      text-align: center;
+      word-break: break-word;
+    }
+    .lock-badge {
+      display: inline-block;
+      margin-left: 8px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.78em;
+      background: rgba(0, 245, 255, 0.16);
+      border: 1px solid rgba(0, 245, 255, 0.45);
+    }
 
-  const params = new URLSearchParams(window.location.search);
-  const card = params.get("card");
-  const type = params.get("type");
-  const rarity = params.get("rarity");
-  const sub = params.get("sub"); // ✅ ny nivå
+    /* Synthwave / Retrowave Glitch-effekt vid ny match */
+    .glitch-overlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 9999;
+      opacity: 0;
+      display: none;
+      overflow: hidden;
+    }
+    .glitch-overlay.active {
+      display: block;
+      animation: glitchOverlayFlash 0.65s steps(2, end) forwards;
+    }
+    .glitch-overlay::before,
+    .glitch-overlay::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+    }
+    .glitch-overlay::before {
+      background: repeating-linear-gradient(
+        to bottom,
+        rgba(0, 245, 255, 0.18) 0px,
+        rgba(0, 245, 255, 0.18) 2px,
+        transparent 2px,
+        transparent 6px
+      );
+      mix-blend-mode: screen;
+    }
+    .glitch-overlay::after {
+      background: linear-gradient(
+        90deg,
+        rgba(255, 42, 133, 0.28) 0%,
+        transparent 35%,
+        rgba(0, 245, 255, 0.26) 70%,
+        rgba(255, 42, 133, 0.25) 100%
+      );
+      mix-blend-mode: color-dodge;
+    }
+    .glitch-scanbar {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 22px;
+      background: rgba(255, 42, 133, 0.55);
+      box-shadow: 0 -10px 24px rgba(0, 245, 255, 0.7), 0 10px 24px rgba(255, 42, 133, 0.7);
+      animation: glitchScanSweep 0.65s linear forwards;
+    }
+    body.glitch-resetting {
+      animation: glitchShake 0.65s cubic-bezier(0.25, 0.46, 0.45, 0.94) both;
+      text-shadow: -2px 0 #00f5ff, 2px 0 #ff2a85;
+    }
 
-  // ✅ fallback
-  img.src = "images/1.jpg";
-
-  if (card) {
-
-    let folder = "images";
-
-    if (type) {
-
-      folder = type;
-
-      if (rarity) {
-        folder += "/" + rarity;
+    @keyframes glitchShake {
+      0% { transform: translate(0, 0) skewX(0deg); filter: hue-rotate(0deg); }
+      15% { transform: translate(-6px, 2px) skewX(-3deg); filter: hue-rotate(45deg) contrast(1.35); }
+      30% { transform: translate(6px, -3px) skewX(4deg); filter: hue-rotate(-55deg) contrast(1.45); }
+      45% { transform: translate(-4px, -2px) skewX(-2deg); filter: hue-rotate(90deg) contrast(1.25); }
+      65% { transform: translate(4px, 3px) skewX(2deg); filter: hue-rotate(-35deg) contrast(1.3); }
+      85% { transform: translate(-2px, 1px) skewX(-1deg); filter: hue-rotate(15deg); }
+      100% { transform: translate(0, 0) skewX(0deg); filter: hue-rotate(0deg); }
+    }
+    @keyframes glitchOverlayFlash {
+      0% { opacity: 0.95; }
+      25% { opacity: 0.55; }
+      50% { opacity: 1; }
+      75% { opacity: 0.45; }
+      100% { opacity: 0; }
+    }
+    @keyframes glitchScanSweep {
+      0% { top: -10%; }
+      50% { top: 55%; }
+      100% { top: 110%; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .glitch-overlay,
+      .glitch-overlay.active,
+      .glitch-scanbar,
+      body.glitch-resetting {
+        animation: none !important;
+        display: none !important;
       }
+    }
+  </style>
+</head>
+<body>
 
-      if (sub) {
-        folder += "/" + sub;
+  <div id="glitchOverlay" class="glitch-overlay" aria-hidden="true">
+    <div class="glitch-scanbar"></div>
+  </div>
+
+  <h1>Brutal Bash</h1>
+  <p class="sub">NFC Kortbank &amp; Matchgenerator</p>
+
+  <div class="controls">
+    <button id="scanBtn">Slumpa nytt kort</button>
+    <button id="nfcBtn" class="secondary">Skanna NFC</button>
+    <button id="resetBtn" class="secondary">Nollställ &amp; Ny match</button>
+  </div>
+
+  <div class="manual-select">
+    <select id="cardSelect">
+      <option value="">-- Välj kort manuellt (endast om platsen är tom) --</option>
+    </select>
+    <button id="pickCardBtn" class="secondary">Aktivera valt</button>
+  </div>
+
+  <div class="match-tracker" aria-label="Runda och Victory Points">
+    <div class="match-tracker-title">Matchläge (Runda 1–5 &amp; VP-historik)</div>
+    <div class="round-controls" role="group" aria-label="Välj runda 1 till 5">
+      <button type="button" class="round-btn active" data-round="1">Runda 1</button>
+      <button type="button" class="round-btn" data-round="2">Runda 2</button>
+      <button type="button" class="round-btn" data-round="3">Runda 3</button>
+      <button type="button" class="round-btn" data-round="4">Runda 4</button>
+      <button type="button" class="round-btn" data-round="5">Runda 5</button>
+    </div>
+
+    <div class="vp-grid">
+      <div class="vp-box">
+        <label for="vpOwnInput">Ditt lag (VP)</label>
+        <div class="vp-stepper">
+          <button type="button" class="secondary" id="vpOwnMinus" aria-label="Minska ditt lags VP">-</button>
+          <input type="number" id="vpOwnInput" min="0" max="999" value="0">
+          <button type="button" class="secondary" id="vpOwnPlus" aria-label="Öka ditt lags VP">+</button>
+        </div>
+      </div>
+
+      <div class="vp-box">
+        <label for="vpOppInput">Motståndaren (VP)</label>
+        <div class="vp-stepper">
+          <button type="button" class="secondary" id="vpOppMinus" aria-label="Minska motståndarens VP">-</button>
+          <input type="number" id="vpOppInput" min="0" max="999" value="0">
+          <button type="button" class="secondary" id="vpOppPlus" aria-label="Öka motståndarens VP">+</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="round-actions">
+      <button type="button" id="lockRoundBtn">Lås rundans VP</button>
+      <button type="button" class="secondary" id="unlockRoundBtn">Lås upp runda</button>
+    </div>
+
+    <div id="roundHistory" class="round-history" aria-label="VP per runda"></div>
+
+    <div class="match-total-box" aria-live="polite">
+      <div id="totalVpScore" class="match-total-score">Totalt VP: Du 0 – 0 Motståndare</div>
+      <div id="winnerStatus" class="match-winner-status">Ställning: Oavgjort</div>
+    </div>
+
+    <div id="reportSummary" class="report-preview"></div>
+  </div>
+
+  <div style="margin-top: 12px;">
+    <a id="formLink" href="https://docs.google.com/forms/d/e/1FAIpQLScoE39ppcNWn9CWhI38wrYTDKDrk4bkOLhU_tqZieYkcG17tQ/viewform?usp=publish-editor" target="_blank" rel="noopener noreferrer" style="text-decoration: none;">
+      <button type="button" class="secondary" id="reportFormBtn">Rapportera match / Speltest</button>
+    </a>
+  </div>
+
+  <div id="statusMsg" class="status-msg"></div>
+
+  <div class="squad-tabs" role="tablist" aria-label="Truppens modeller">
+    <button type="button" class="squad-tab active" data-slot="0" id="tab-0">
+      Modell 1
+      <span class="tab-card-hint" id="tabHint-0">Inget kort</span>
+    </button>
+    <button type="button" class="squad-tab" data-slot="1" id="tab-1">
+      Modell 2
+      <span class="tab-card-hint" id="tabHint-1">Inget kort</span>
+    </button>
+    <button type="button" class="squad-tab" data-slot="2" id="tab-2">
+      Modell 3
+      <span class="tab-card-hint" id="tabHint-2">Inget kort</span>
+    </button>
+  </div>
+
+  <div id="cardDisplay" class="card-box">
+    <img id="cardImage" class="card-image" alt="" style="display: none; max-width: 100%; border-radius: 8px; margin-bottom: 12px;">
+    <span id="cardRarity" class="badge"></span>
+    <span id="matchLockBadge" class="lock-badge" style="display: none;">🔒 Låst för matchen</span>
+    <h2 id="cardName" class="card-title"></h2>
+    <p id="cardDesc" class="card-text"></p>
+
+    <div class="upgrades-section">
+      <div class="upgrades-header">
+        <span>Uppgraderingar</span>
+        <span id="upgradeCounter">0 / 0 upplåsta</span>
+      </div>
+      <ul id="upgradeList" class="upgrade-list"></ul>
+      <button id="upgradeBtn" style="width: 100%;">Lås upp uppgradering</button>
+    </div>
+  </div>
+
+  <script>
+    const FORM_BASE_URL = 'https://docs.google.com/forms/d/e/1FAIpQLScoE39ppcNWn9CWhI38wrYTDKDrk4bkOLhU_tqZieYkcG17tQ/viewform?usp=publish-editor';
+    const STORAGE_KEY = 'brutalBashMatchState_v3';
+
+    function skapaTommaRundor() {
+      return [1, 2, 3, 4, 5].map(runda => ({
+        round: runda,
+        vpOwn: 0,
+        vpOpp: 0,
+        locked: false
+      }));
+    }
+
+    function skapaTomTrupp() {
+      return [
+        { kortId: null, upplasta: 0, nfcKey: null, matchLast: false },
+        { kortId: null, upplasta: 0, nfcKey: null, matchLast: false },
+        { kortId: null, upplasta: 0, nfcKey: null, matchLast: false }
+      ];
+    }
+
+    let kortbank = [];
+    let aktivFlik = 0;
+    let aktivRunda = 1;
+    let rundData = skapaTommaRundor();
+    let truppPlatser = skapaTomTrupp();
+    let matchKortLas = {}; // { [normaliseradTagNyckel]: kortId }
+    let glitchTimeoutId = null;
+
+    function arMatchenSlut() {
+      const runda5 = rundData.find(r => r.round === 5);
+      return Boolean(runda5 && runda5.locked);
+    }
+
+    function hamtaKortMedId(id) {
+      if (!id) return null;
+      return kortbank.find(k => String(k.id || k.namn) === String(id)) || null;
+    }
+
+    function hamtaAktivRundaObj() {
+      return rundData.find(r => r.round === aktivRunda) || rundData[0];
+    }
+
+    function beraknaTotalVp() {
+      return rundData.reduce((acc, r) => {
+        acc.own += Number(r.vpOwn) || 0;
+        acc.opp += Number(r.vpOpp) || 0;
+        return acc;
+      }, { own: 0, opp: 0 });
+    }
+
+    function hamtaMatchResultatText(total) {
+      const allaLasta = rundData.every(r => r.locked);
+      const slutskede = arMatchenSlut() || allaLasta;
+      if (total.own > total.opp) {
+        return slutskede
+          ? 'Vinnare: Ditt lag (+' + (total.own - total.opp) + ' VP)'
+          : 'Leder: Ditt lag (+' + (total.own - total.opp) + ' VP)';
       }
+      if (total.opp > total.own) {
+        return slutskede
+          ? 'Vinnare: Motståndaren (+' + (total.opp - total.own) + ' VP)'
+          : 'Leder: Motståndaren (+' + (total.opp - total.own) + ' VP)';
+      }
+      return slutskede ? 'Slutresultat: Oavgjort' : 'Ställning: Oavgjort';
     }
 
-    // ✅ OBS: här använder vi FILNAMN nu (inte bara 1.jpg)
-    let path = folder + "/" + card;
-
-    // ✅ testa bild
-    let testImg = new Image();
-
-    testImg.onload = function () {
-      img.src = path;
-    };
-
-    testImg.onerror = function () {
-      img.src = "images/1.jpg";
-    };
-
-    testImg.src = path;
-
-    // ✅ enkel text
-    document.body.innerHTML += "<p>Kort: " + card + "</p>";
-
-    if (type) {
-      document.body.innerHTML += "<p>Typ: " + type + "</p>";
+    function sattStatus(text) {
+      document.getElementById('statusMsg').textContent = text;
     }
 
-    if (rarity) {
-      document.body.innerHTML += "<p>Rarity: " + rarity + "</p>";
+    function spelaGlitchEffekt() {
+      const overlay = document.getElementById('glitchOverlay');
+      if (!overlay) return;
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      if (glitchTimeoutId) clearTimeout(glitchTimeoutId);
+
+      document.body.classList.remove('glitch-resetting');
+      overlay.classList.remove('active');
+      void overlay.offsetWidth;
+      document.body.classList.add('glitch-resetting');
+      overlay.classList.add('active');
+
+      glitchTimeoutId = setTimeout(() => {
+        document.body.classList.remove('glitch-resetting');
+        overlay.classList.remove('active');
+      }, 660);
     }
 
-    if (sub) {
-      document.body.innerHTML += "<p>Sub: " + sub + "</p>";
+    function byggMatchRapportText() {
+      const total = beraknaTotalVp();
+      const resultatText = hamtaMatchResultatText(total);
+      const rundSammanfattning = rundData
+        .map(r => 'R' + r.round + ': ' + r.vpOwn + '-' + r.vpOpp + (r.locked ? ' [Låst]' : ''))
+        .join(' | ');
+      const kortSammanfattning = truppPlatser
+        .map((plats, idx) => {
+          if (!plats.kortId) return 'M' + (idx + 1) + ': -';
+          return 'M' + (idx + 1) + ': ' + plats.kortId + ' (uppgr ' + plats.upplasta + ')';
+        })
+        .join(' | ');
+      return 'Totalt VP: Du ' + total.own + ' - ' + total.opp + ' Motst. (' + resultatText + ') | Runda ' + aktivRunda + '/5 | ' + rundSammanfattning + ' | ' + kortSammanfattning;
     }
-  }
-</script>
-``
+
+    function sparaMatchState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          aktivFlik,
+          aktivRunda,
+          rundData,
+          truppPlatser,
+          matchKortLas
+        }));
+      } catch (_) {}
+    }
+
+    function lasMatchState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed.aktivFlik >= 0 && parsed.aktivFlik <= 2) aktivFlik = Number(parsed.aktivFlik);
+        if (parsed.aktivRunda >= 1 && parsed.aktivRunda <= 5) aktivRunda = Number(parsed.aktivRunda);
+        if (Array.isArray(parsed.rundData) && parsed.rundData.length === 5) {
+          rundData = [1, 2, 3, 4, 5].map(nr => {
+            const sparad = parsed.rundData.find(item => Number(item.round) === nr);
+            return {
+              round: nr,
+              vpOwn: sparad && typeof sparad.vpOwn === 'number' ? Math.max(0, Math.floor(sparad.vpOwn)) : 0,
+              vpOpp: sparad && typeof sparad.vpOpp === 'number' ? Math.max(0, Math.floor(sparad.vpOpp)) : 0,
+              locked: Boolean(sparad && sparad.locked)
+            };
+          });
+        }
+        if (Array.isArray(parsed.truppPlatser) && parsed.truppPlatser.length === 3) {
+          truppPlatser = parsed.truppPlatser.map(p => ({
+            kortId: p && p.kortId ? String(p.kortId) : null,
+            upplasta: p && typeof p.upplasta === 'number' ? Math.max(0, Math.floor(p.upplasta)) : 0,
+            nfcKey: p && p.nfcKey ? String(p.nfcKey) : null,
+            matchLast: Boolean(p && p.matchLast)
+          }));
+        }
+        if (parsed.matchKortLas && typeof parsed.matchKortLas === 'object') {
+          matchKortLas = parsed.matchKortLas;
+        }
+      } catch (_) {}
+    }
+
+    function ritaRundHistorik() {
+      const container = document.getElementById('roundHistory');
+      container.innerHTML = '';
+
+      rundData.forEach(r => {
+        const rad = document.createElement('div');
+        rad.className = 'round-history-row' + (r.round === aktivRunda ? ' current' : '');
+
+        const vanster = document.createElement('span');
+        vanster.textContent = 'Runda ' + r.round + (r.round === aktivRunda ? ' (Aktiv)' : '');
+
+        const hoger = document.createElement('span');
+        hoger.textContent = 'Du ' + r.vpOwn + ' – ' + r.vpOpp + ' Motst. ' + (r.locked ? '🔒 Låst' : 'Öppen');
+
+        rad.appendChild(vanster);
+        rad.appendChild(hoger);
+        rad.addEventListener('click', () => bytRunda(r.round, false));
+        container.appendChild(rad);
+      });
+    }
+
+    function uppdateraMatchUI() {
+      const aktuell = hamtaAktivRundaObj();
+      const slut = arMatchenSlut();
+
+      document.querySelectorAll('.round-btn').forEach(btn => {
+        const nr = Number(btn.dataset.round);
+        const obj = rundData.find(r => r.round === nr);
+        btn.classList.toggle('active', nr === aktivRunda);
+        btn.classList.toggle('locked', Boolean(obj && obj.locked));
+      });
+
+      const ownInput = document.getElementById('vpOwnInput');
+      const oppInput = document.getElementById('vpOppInput');
+      ownInput.value = aktuell.vpOwn;
+      oppInput.value = aktuell.vpOpp;
+
+      ownInput.disabled = aktuell.locked;
+      oppInput.disabled = aktuell.locked;
+      document.getElementById('vpOwnMinus').disabled = aktuell.locked;
+      document.getElementById('vpOwnPlus').disabled = aktuell.locked;
+      document.getElementById('vpOppMinus').disabled = aktuell.locked;
+      document.getElementById('vpOppPlus').disabled = aktuell.locked;
+
+      const lockBtn = document.getElementById('lockRoundBtn');
+      const unlockBtn = document.getElementById('unlockRoundBtn');
+      lockBtn.textContent = aktuell.locked ? 'Runda ' + aktivRunda + ' låst' : 'Lås Runda ' + aktivRunda;
+      lockBtn.disabled = aktuell.locked;
+      unlockBtn.disabled = !aktuell.locked;
+
+      // Slumpa nytt kort-knappen låses när aktiv plats redan är matchlåst eller matchen är slut
+      const plats = truppPlatser[aktivFlik];
+      document.getElementById('scanBtn').disabled = slut || Boolean(plats && plats.matchLast);
+      document.getElementById('pickCardBtn').disabled = slut || Boolean(plats && plats.matchLast);
+      document.getElementById('cardSelect').disabled = slut || Boolean(plats && plats.matchLast);
+
+      ritaRundHistorik();
+
+      const total = beraknaTotalVp();
+      document.getElementById('totalVpScore').textContent =
+        'Totalt VP (Runda 1–5): Du ' + total.own + ' – ' + total.opp + ' Motståndare';
+      document.getElementById('winnerStatus').textContent = hamtaMatchResultatText(total);
+
+      const rapportText = byggMatchRapportText();
+      document.getElementById('reportSummary').textContent = 'Formulärdata: ' + rapportText;
+
+      const formLink = document.getElementById('formLink');
+      const separator = FORM_BASE_URL.includes('?') ? '&' : '?';
+      formLink.href = FORM_BASE_URL + separator + 'match_summary=' + encodeURIComponent(rapportText);
+    }
+
+    function bytRunda(nyRunda, lasForegaende = true) {
+      if (nyRunda < 1 || nyRunda > 5 || nyRunda === 
