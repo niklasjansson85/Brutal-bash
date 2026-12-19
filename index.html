@@ -352,7 +352,7 @@
 
   <script>
     const FORM_BASE_URL = 'https://docs.google.com/forms/d/e/1FAIpQLScoE39ppcNWn9CWhI38wrYTDKDrk4bkOLhU_tqZieYkcG17tQ/viewform?usp=publish-editor';
-    const STORAGE_KEY = 'brutalBashMatchState_v5';
+    const STORAGE_KEY = 'brutalBashMatchState_v6';
 
     function skapaMatchSeed() {
       if (window.crypto && window.crypto.getRandomValues) {
@@ -693,4 +693,316 @@
         badgeEl.style.display = 'none';
         document.getElementById('cardRarity').textContent = 'Modell ' + (aktivFlik + 1);
         document.getElementById('cardName').textContent = 'Inget kort valt för Modell ' + (aktivFlik + 1);
-        document.getElementById('cardDesc').textContent = 'Skanna NFC för Modell
+        document.getElementById('cardDesc').textContent = 'Tryck på "Skanna NFC" eller "Slumpa nytt kort" för att dra och låsa ett unikt kort för matchen.';
+        document.getElementById('cardDisplay').style.display = 'block';
+        ritaUppgraderingar();
+        return;
+      }
+
+      if (kort.bild) {
+        bildEl.src = kort.bild;
+        bildEl.alt = kort.namn || 'Kortbild';
+        bildEl.style.display = 'block';
+      } else {
+        bildEl.removeAttribute('src');
+        bildEl.style.display = 'none';
+      }
+
+      badgeEl.style.display = plats.matchLast ? 'inline-block' : 'none';
+      document.getElementById('cardRarity').textContent =
+        'Modell ' + (aktivFlik + 1) +
+        (kort.id ? ' • ' + kort.id : '') +
+        (kort.raritet ? ' • ' + kort.raritet : '') +
+        (kort.typ ? ' • ' + kort.typ : '');
+      document.getElementById('cardName').textContent = kort.namn || 'Namnlöst kort';
+      document.getElementById('cardDesc').textContent = kort.grundtext || '';
+      document.getElementById('cardDisplay').style.display = 'block';
+
+      ritaUppgraderingar();
+    }
+
+    function tolkaMalslotOchTag(rawText) {
+      const trimmed = String(rawText || '').trim();
+      let slotIndex = null;
+      let tagId = '';
+
+      try {
+        const url = new URL(trimmed);
+        const paramSlot = url.searchParams.get('model') || url.searchParams.get('slot');
+        if (paramSlot && /^[1-3]$/.test(paramSlot.trim())) {
+          slotIndex = Number(paramSlot.trim()) - 1;
+        }
+        const paramTag = url.searchParams.get('tag') || url.searchParams.get('card');
+        if (paramTag) {
+          tagId = paramTag.trim().toLowerCase();
+        } else {
+          tagId = (url.pathname + url.search).replace(/[^a-z0-9]/gi, '').toLowerCase() || 'url-tag';
+        }
+      } catch (_) {
+        const match = trimmed.match(/^(?:m|modell|model|slot)[-_\s:]*([1-3])(?:[-_\s:]+(.*))?$/i);
+        if (match) {
+          slotIndex = Number(match[1]) - 1;
+          tagId = (match[2] || match[0]).trim().toLowerCase();
+        } else {
+          tagId = trimmed.toLowerCase();
+        }
+      }
+
+      return { slotIndex, tagId };
+    }
+
+    function byggLasNyckel(slotIndex, tagId) {
+      const tagDel = tagId ? ('tag:' + tagId) : ('slot:' + (slotIndex + 1));
+      return matchSeed + ':m' + slotIndex + ':' + tagDel;
+    }
+
+    function valjUniktSlumpkort(excludeSlotIndex = null) {
+      if (!Array.isArray(kortbank) || kortbank.length === 0) return null;
+      const upptagna = new Set(
+        truppPlatser
+          .filter((_, idx) => idx !== excludeSlotIndex)
+          .map(p => p.kortId)
+          .filter(Boolean)
+      );
+      const friaKort = kortbank.filter(k => !upptagna.has(hamtaKortId(k)));
+      const pool = friaKort.length > 0 ? friaKort : kortbank;
+      return pool[slumpaHeltal(pool.length)];
+    }
+
+    function lasOchAktiveraKort(kort, slotIndex, lockKey) {
+      const kortId = hamtaKortId(kort);
+      matchKortLas[lockKey] = kortId;
+      truppPlatser[slotIndex] = {
+        kortId,
+        upplasta: 0,
+        lockKey,
+        matchLast: true
+      };
+      aktivFlik = slotIndex;
+      sparaMatchState();
+      ritaAktivFlik();
+    }
+
+    function hanteraSkanning(rawText, explicitSlot = null, manuellKortId = null) {
+      const parsed = tolkaMalslotOchTag(rawText);
+      const slotIndex = explicitSlot !== null
+        ? explicitSlot
+        : (parsed.slotIndex !== null ? parsed.slotIndex : aktivFlik);
+      const plats = truppPlatser[slotIndex];
+      const lockKey = byggLasNyckel(slotIndex, parsed.tagId);
+
+      aktivFlik = slotIndex;
+
+      if (matchKortLas[lockKey]) {
+        const lastKort = hamtaKortMedId(matchKortLas[lockKey]);
+        if (lastKort) {
+          truppPlatser[slotIndex] = {
+            kortId: hamtaKortId(lastKort),
+            upplasta: plats.kortId === hamtaKortId(lastKort) ? plats.upplasta : 0,
+            lockKey,
+            matchLast: true
+          };
+          sparaMatchState();
+          ritaAktivFlik();
+          sattStatus('🔒 Matchlås: Modell ' + (slotIndex + 1) + ' har redan ' + lastKort.namn + ' för matchen.');
+          return;
+        }
+      }
+
+      if (plats.matchLast && plats.kortId) {
+        ritaAktivFlik();
+        sattStatus('🔒 Modell ' + (slotIndex + 1) + ' är redan låst till ' + plats.kortId + ' genom runda 5.');
+        return;
+      }
+
+      if (arMatchenSlut()) {
+        ritaAktivFlik();
+        sattStatus('Runda 5 är låst – matchen är slut. Nollställ för ny match.');
+        return;
+      }
+
+      if (manuellKortId) {
+        const valt = hamtaKortMedId(manuellKortId);
+        if (!valt) {
+          sattStatus('Kunde inte hitta valt kort i cards.json.');
+          return;
+        }
+        lasOchAktiveraKort(valt, slotIndex, lockKey);
+        sattStatus('⚡ Modell ' + (slotIndex + 1) + ' låste manuellt kort: ' + valt.namn + '.');
+        return;
+      }
+
+      const slumpat = valjUniktSlumpkort(slotIndex);
+      if (!slumpat) {
+        sattStatus('Inga kort hittades i cards.json.');
+        return;
+      }
+      lasOchAktiveraKort(slumpat, slotIndex, lockKey);
+      sattStatus('🎲 Modell ' + (slotIndex + 1) + ' fick och låste ' + slumpat.namn + ' (genom runda 5).');
+    }
+
+    function fyllKortLista() {
+      const select = document.getElementById('cardSelect');
+      select.innerHTML = '<option value="">-- Välj kort manuellt (endast om platsen är tom) --</option>';
+      kortbank.forEach(kort => {
+        const id = hamtaKortId(kort);
+        const option = document.createElement('option');
+        option.value = id;
+        option.textContent = (kort.id ? kort.id + ': ' : '') + kort.namn;
+        select.appendChild(option);
+      });
+    }
+
+    function nollstallOchNyMatch() {
+      spelaGlitchEffekt();
+      matchSeed = skapaMatchSeed();
+      truppPlatser = skapaTomTrupp();
+      matchKortLas = {};
+      aktivFlik = 0;
+      aktivRunda = 1;
+      rundData = skapaTommaRundor();
+      sparaMatchState();
+      document.getElementById('cardSelect').value = '';
+      ritaAktivFlik();
+      sattStatus('⚡ NY MATCH (' + matchSeed + ') – Skanna Modell 1, 2 och 3 för nya unika matchkort.');
+    }
+
+    document.querySelectorAll('.round-btn').forEach(btn => {
+      btn.addEventListener('click', () => bytRunda(Number(btn.dataset.round), true));
+    });
+    document.getElementById('lockRoundBtn').addEventListener('click', lasAktivRunda);
+    document.getElementById('unlockRoundBtn').addEventListener('click', lasUppAktivRunda);
+
+    document.getElementById('vpOwnMinus').addEventListener('click', () => {
+      const a = hamtaAktivRundaObj();
+      sattVp(a.vpOwn - 1, a.vpOpp);
+    });
+    document.getElementById('vpOwnPlus').addEventListener('click', () => {
+      const a = hamtaAktivRundaObj();
+      sattVp(a.vpOwn + 1, a.vpOpp);
+    });
+    document.getElementById('vpOppMinus').addEventListener('click', () => {
+      const a = hamtaAktivRundaObj();
+      sattVp(a.vpOwn, a.vpOpp - 1);
+    });
+    document.getElementById('vpOppPlus').addEventListener('click', () => {
+      const a = hamtaAktivRundaObj();
+      sattVp(a.vpOwn, a.vpOpp + 1);
+    });
+    document.getElementById('vpOwnInput').addEventListener('input', e => {
+      const a = hamtaAktivRundaObj();
+      sattVp(parseInt(e.target.value, 10), a.vpOpp);
+    });
+    document.getElementById('vpOppInput').addEventListener('input', e => {
+      const a = hamtaAktivRundaObj();
+      sattVp(a.vpOwn, parseInt(e.target.value, 10));
+    });
+
+    document.getElementById('reportFormBtn').addEventListener('click', () => {
+      const rapportText = byggMatchRapportText();
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(rapportText).catch(() => {});
+      }
+      sattStatus('Öppnar formulär – matchrapport kopierad: ' + rapportText);
+    });
+
+    document.querySelectorAll('.squad-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        aktivFlik = Number(btn.dataset.slot);
+        sparaMatchState();
+        ritaAktivFlik();
+      });
+    });
+
+    lasMatchState();
+    uppdateraMatchUI();
+
+    fetch('cards.json', { cache: 'no-store' })
+      .then(response => {
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        return response.json();
+      })
+      .then(data => {
+        if (!Array.isArray(data) || data.length === 0) throw new Error('cards.json saknar kort');
+        kortbank = data;
+        fyllKortLista();
+
+        const params = new URLSearchParams(window.location.search);
+        const paramSlot = params.get('model') || params.get('slot');
+        const explicitSlot = paramSlot && /^[1-3]$/.test(paramSlot.trim()) ? Number(paramSlot.trim()) - 1 : null;
+        const startTag = params.get('tag') || params.get('card');
+
+        if (explicitSlot !== null || startTag) {
+          hanteraSkanning(window.location.href, explicitSlot, null);
+        } else {
+          ritaAktivFlik();
+          sattStatus('Kortbank laddad (' + kortbank.length + ' kort). Tryck "Skanna NFC" eller "Slumpa nytt kort" för Modell 1–3.');
+        }
+      })
+      .catch(error => {
+        sattStatus('Fel vid laddning av cards.json: ' + error.message);
+      });
+
+    document.getElementById('scanBtn').addEventListener('click', () => {
+      hanteraSkanning('btn-m' + (aktivFlik + 1), aktivFlik, null);
+    });
+
+    document.getElementById('pickCardBtn').addEventListener('click', () => {
+      const valtId = document.getElementById('cardSelect').value;
+      if (!valtId) {
+        sattStatus('Välj ett kort i listan först.');
+        return;
+      }
+      hanteraSkanning('manual-m' + (aktivFlik + 1), aktivFlik, valtId);
+    });
+
+    document.getElementById('nfcBtn').addEventListener('click', async () => {
+      if (!('NDEFReader' in window)) {
+        sattStatus('Web NFC stöds inte i den här webbläsaren. Använd "Slumpa nytt kort" i stället.');
+        return;
+      }
+      if (!Array.isArray(kortbank) || kortbank.length === 0) {
+        sattStatus('Väntar på att cards.json ska laddas...');
+        return;
+      }
+      try {
+        const reader = new NDEFReader();
+        await reader.scan();
+        sattStatus('NFC aktiv – håll taggen mot baksidan av mobilen för Modell ' + (aktivFlik + 1) + '...');
+        reader.addEventListener('reading', ({ message, serialNumber }) => {
+          let payloadText = '';
+          if (message && Array.isArray(message.records)) {
+            for (const record of message.records) {
+              if (record.recordType === 'url' || record.recordType === 'text') {
+                const decoder = new TextDecoder(record.encoding || 'utf-8');
+                payloadText = decoder.decode(record.data);
+                break;
+              }
+            }
+          }
+          const slutgiltigNyckel = payloadText || serialNumber || ('tag-' + Date.now());
+          hanteraSkanning(slutgiltigNyckel, aktivFlik, null);
+        });
+      } catch (err) {
+        sattStatus('Kunde inte starta NFC-läsning: ' + err.message);
+      }
+    });
+
+    document.getElementById('upgradeBtn').addEventListener('click', () => {
+      const plats = truppPlatser[aktivFlik];
+      const kort = hamtaKortMedId(plats.kortId);
+      if (!kort) return;
+      const maxNivaer = (kort.uppgraderingar || []).length;
+      if (plats.upplasta < maxNivaer) {
+        plats.upplasta++;
+        sparaMatchState();
+        ritaUppgraderingar();
+        uppdateraMatchUI();
+      }
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', nollstallOchNyMatch);
+  </script>
+
+</body>
+</html>
