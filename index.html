@@ -352,7 +352,26 @@
 
   <script>
     const FORM_BASE_URL = 'https://docs.google.com/forms/d/e/1FAIpQLScoE39ppcNWn9CWhI38wrYTDKDrk4bkOLhU_tqZieYkcG17tQ/viewform?usp=publish-editor';
-    const STORAGE_KEY = 'brutalBashMatchState_v4';
+    const STORAGE_KEY = 'brutalBashMatchState_v5';
+
+    function skapaMatchSeed() {
+      if (window.crypto && window.crypto.getRandomValues) {
+        const arr = new Uint32Array(2);
+        window.crypto.getRandomValues(arr);
+        return arr[0].toString(36) + '-' + arr[1].toString(36);
+      }
+      return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+    }
+
+    function slumpaHeltal(maxExklusiv) {
+      if (maxExklusiv <= 0) return 0;
+      if (window.crypto && window.crypto.getRandomValues) {
+        const arr = new Uint32Array(1);
+        window.crypto.getRandomValues(arr);
+        return arr[0] % maxExklusiv;
+      }
+      return Math.floor(Math.random() * maxExklusiv);
+    }
 
     function skapaTommaRundor() {
       return [1, 2, 3, 4, 5].map(runda => ({
@@ -365,13 +384,14 @@
 
     function skapaTomTrupp() {
       return [
-        { kortId: null, upplasta: 0, nfcKey: null, matchLast: false },
-        { kortId: null, upplasta: 0, nfcKey: null, matchLast: false },
-        { kortId: null, upplasta: 0, nfcKey: null, matchLast: false }
+        { kortId: null, upplasta: 0, lockKey: null, matchLast: false },
+        { kortId: null, upplasta: 0, lockKey: null, matchLast: false },
+        { kortId: null, upplasta: 0, lockKey: null, matchLast: false }
       ];
     }
 
     let kortbank = [];
+    let matchSeed = skapaMatchSeed();
     let aktivFlik = 0;
     let aktivRunda = 1;
     let rundData = skapaTommaRundor();
@@ -384,9 +404,13 @@
       return Boolean(runda5 && runda5.locked);
     }
 
+    function hamtaKortId(kort) {
+      return kort ? (kort.id || kort.namn) : null;
+    }
+
     function hamtaKortMedId(id) {
       if (!id) return null;
-      return kortbank.find(k => String(k.id || k.namn) === String(id)) || null;
+      return kortbank.find(k => String(hamtaKortId(k)) === String(id)) || null;
     }
 
     function hamtaAktivRundaObj() {
@@ -457,6 +481,7 @@
     function sparaMatchState() {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          matchSeed,
           aktivFlik,
           aktivRunda,
           rundData,
@@ -471,6 +496,7 @@
         const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) return;
         const parsed = JSON.parse(raw);
+        if (parsed.matchSeed && typeof parsed.matchSeed === 'string') matchSeed = parsed.matchSeed;
         if (parsed.aktivFlik >= 0 && parsed.aktivFlik <= 2) aktivFlik = Number(parsed.aktivFlik);
         if (parsed.aktivRunda >= 1 && parsed.aktivRunda <= 5) aktivRunda = Number(parsed.aktivRunda);
         if (Array.isArray(parsed.rundData) && parsed.rundData.length === 5) {
@@ -488,7 +514,7 @@
           truppPlatser = parsed.truppPlatser.map(p => ({
             kortId: p && p.kortId ? String(p.kortId) : null,
             upplasta: p && typeof p.upplasta === 'number' ? Math.max(0, Math.floor(p.upplasta)) : 0,
-            nfcKey: p && p.nfcKey ? String(p.nfcKey) : null,
+            lockKey: p && p.lockKey ? String(p.lockKey) : null,
             matchLast: Boolean(p && p.matchLast)
           }));
         }
@@ -667,320 +693,4 @@
         badgeEl.style.display = 'none';
         document.getElementById('cardRarity').textContent = 'Modell ' + (aktivFlik + 1);
         document.getElementById('cardName').textContent = 'Inget kort valt för Modell ' + (aktivFlik + 1);
-        document.getElementById('cardDesc').textContent = 'Skanna NFC (t.ex. M1, M2 eller M3) för att aktivera och låsa separata kort genom runda 5.';
-        document.getElementById('cardDisplay').style.display = 'block';
-        ritaUppgraderingar();
-        return;
-      }
-
-      if (kort.bild) {
-        bildEl.src = kort.bild;
-        bildEl.alt = kort.namn || 'Kortbild';
-        bildEl.style.display = 'block';
-      } else {
-        bildEl.removeAttribute('src');
-        bildEl.style.display = 'none';
-      }
-
-      badgeEl.style.display = plats.matchLast ? 'inline-block' : 'none';
-      document.getElementById('cardRarity').textContent =
-        'Modell ' + (aktivFlik + 1) +
-        (kort.id ? ' • ' + kort.id : '') +
-        (kort.raritet ? ' • ' + kort.raritet : '') +
-        (kort.typ ? ' • ' + kort.typ : '');
-      document.getElementById('cardName').textContent = kort.namn || 'Namnlöst kort';
-      document.getElementById('cardDesc').textContent = kort.grundtext || '';
-      document.getElementById('cardDisplay').style.display = 'block';
-
-      ritaUppgraderingar();
-    }
-
-    function tolkaNfcPayload(rawText) {
-      const trimmed = String(rawText || '').trim();
-      let slotIndex = null;
-      let tagValue = trimmed;
-
-      try {
-        const url = new URL(trimmed);
-        const paramSlot = url.searchParams.get('model') || url.searchParams.get('slot');
-        if (paramSlot && /^[1-3]$/.test(paramSlot.trim())) {
-          slotIndex = Number(paramSlot.trim()) - 1;
-        }
-        const paramCard = url.searchParams.get('card');
-        if (paramCard) {
-          tagValue = paramCard.trim();
-        } else {
-          tagValue = (url.pathname + url.search).toLowerCase() || trimmed.toLowerCase();
-        }
-      } catch (_) {
-        const match = trimmed.match(/^(?:m|modell|model|slot)[-_\s:]*([1-3])(?:[-_\s:]+(.*))?$/i);
-        if (match) {
-          slotIndex = Number(match[1]) - 1;
-          tagValue = (match[2] || match[0]).trim();
-        }
-      }
-
-      return {
-        slotIndex,
-        nyckel: String(tagValue || 'default').toLowerCase()
-      };
-    }
-
-    function tilldelaKortTillFlik(kort, flikIndex, nfcKey = null, matchLast = false) {
-      if (!kort) return;
-      const renNyckel = nfcKey || ('slot-' + (flikIndex + 1));
-      const lasNyckel = 'm' + flikIndex + ':' + renNyckel;
-      const kortNyckel = kort.id || kort.namn;
-
-      if (matchLast) {
-        matchKortLas[lasNyckel] = kortNyckel;
-      }
-      truppPlatser[flikIndex] = {
-        kortId: kortNyckel,
-        upplasta: 0,
-        nfcKey: renNyckel,
-        matchLast: Boolean(matchLast)
-      };
-      sparaMatchState();
-    }
-
-    function slumpaFranKortbank(anledningText) {
-      if (!Array.isArray(kortbank) || kortbank.length === 0) {
-        sattStatus('Inga kort hittades i cards.json.');
-        return;
-      }
-      if (arMatchenSlut()) {
-        sattStatus('Runda 5 är låst – matchen är slut. Nollställ för ny match.');
-        return;
-      }
-      const plats = truppPlatser[aktivFlik];
-      if (plats.matchLast) {
-        sattStatus('Modell ' + (aktivFlik + 1) + ' har redan ett matchlåst kort. Nollställ för ny match.');
-        return;
-      }
-      const slumpIndex = Math.floor(Math.random() * kortbank.length);
-      tilldelaKortTillFlik(kortbank[slumpIndex], aktivFlik, 'manual-slot-' + (aktivFlik + 1), true);
-      ritaAktivFlik();
-      sattStatus(anledningText || ('Modell ' + (aktivFlik + 1) + ' fick och låste sitt matchkort.'));
-    }
-
-    function hanteraNfcEllerId(rawText, tillatManuellVal = false, explicitSlot = null) {
-      if (!rawText) return;
-      const parsed = tolkaNfcPayload(rawText);
-      const malFlik = explicitSlot !== null
-        ? explicitSlot
-        : (parsed.slotIndex !== null ? parsed.slotIndex : aktivFlik);
-      const lasNyckel = 'm' + malFlik + ':' + parsed.nyckel;
-      const plats = truppPlatser[malFlik];
-
-      aktivFlik = malFlik;
-
-      // 1. Redan matchlåst för denna modell och tagg -> aktivera direkt med samma kort
-      if (matchKortLas[lasNyckel]) {
-        const lastKort = hamtaKortMedId(matchKortLas[lasNyckel]);
-        if (lastKort) {
-          const lastId = lastKort.id || lastKort.namn;
-          truppPlatser[malFlik] = {
-            kortId: lastId,
-            upplasta: plats.kortId === lastId ? plats.upplasta : 0,
-            nfcKey: parsed.nyckel,
-            matchLast: true
-          };
-          sparaMatchState();
-          ritaAktivFlik();
-          sattStatus('🔒 Modell ' + (malFlik + 1) + ' direktaktiverad (matchlås): ' + lastKort.namn);
-          return;
-        }
-      }
-
-      // 2. Matchen avslutad -> visa befintligt kort om det finns
-      if (arMatchenSlut()) {
-        ritaAktivFlik();
-        sattStatus('Runda 5 är låst – matchen är slut. Nollställ för ny match.');
-        return;
-      }
-
-      // 3. Modellen har redan ett eget matchlåst kort -> behåll det
-      if (plats.matchLast && plats.kortId) {
-        ritaAktivFlik();
-        sattStatus('Modell ' + (malFlik + 1) + ' har redan sitt låsta kort: ' + plats.kortId);
-        return;
-      }
-
-      // 4. Undvik att samma kort slumpas till två modeller i samma match om möjligt
-      const redanValdaIds = new Set(truppPlatser.map(p => p.kortId).filter(Boolean));
-      const kandidatPool = kortbank.filter(k => !redanValdaIds.has(k.id || k.namn));
-      const pool = kandidatPool.length > 0 ? kandidatPool : kortbank;
-
-      if (!tillatManuellVal && pool.length > 0) {
-        const slumpatKort = pool[Math.floor(Math.random() * pool.length)];
-        tilldelaKortTillFlik(slumpatKort, malFlik, parsed.nyckel, true);
-        ritaAktivFlik();
-        sattStatus('⚡ Modell ' + (malFlik + 1) + ' aktiverad & låst: ' + slumpatKort.namn + ' (genom runda 5).');
-        return;
-      }
-
-      const hittat = kortbank.find(k =>
-        String(k.id || '').toLowerCase() === parsed.nyckel ||
-        String(k.namn || '').toLowerCase() === parsed.nyckel
-      );
-      if (hittat) {
-        tilldelaKortTillFlik(hittat, malFlik, parsed.nyckel, true);
-        ritaAktivFlik();
-        sattStatus('⚡ Modell ' + (malFlik + 1) + ' aktiverad & låst: ' + hittat.namn);
-      }
-    }
-
-    function fyllKortLista() {
-      const select = document.getElementById('cardSelect');
-      select.innerHTML = '<option value="">-- Välj kort manuellt (endast om platsen är tom) --</option>';
-      kortbank.forEach(kort => {
-        const option = document.createElement('option');
-        option.value = kort.id || kort.namn;
-        option.textContent = (kort.id ? kort.id + ': ' : '') + kort.namn;
-        select.appendChild(option);
-      });
-    }
-
-    function nollstallOchNyMatch() {
-      spelaGlitchEffekt();
-      truppPlatser = skapaTomTrupp();
-      matchKortLas = {};
-      aktivFlik = 0;
-      aktivRunda = 1;
-      rundData = skapaTommaRundor();
-      sparaMatchState();
-      document.getElementById('cardSelect').value = '';
-      ritaAktivFlik();
-      sattStatus('⚡ SYSTEMÅTERSTÄLLNING – Ny match på Runda 1. Skanna NFC för Modell 1, 2 och 3.');
-    }
-
-    document.querySelectorAll('.round-btn').forEach(btn => {
-      btn.addEventListener('click', () => bytRunda(Number(btn.dataset.round), true));
-    });
-    document.getElementById('lockRoundBtn').addEventListener('click', lasAktivRunda);
-    document.getElementById('unlockRoundBtn').addEventListener('click', lasUppAktivRunda);
-
-    document.getElementById('vpOwnMinus').addEventListener('click', () => {
-      const a = hamtaAktivRundaObj();
-      sattVp(a.vpOwn - 1, a.vpOpp);
-    });
-    document.getElementById('vpOwnPlus').addEventListener('click', () => {
-      const a = hamtaAktivRundaObj();
-      sattVp(a.vpOwn + 1, a.vpOpp);
-    });
-    document.getElementById('vpOppMinus').addEventListener('click', () => {
-      const a = hamtaAktivRundaObj();
-      sattVp(a.vpOwn, a.vpOpp - 1);
-    });
-    document.getElementById('vpOppPlus').addEventListener('click', () => {
-      const a = hamtaAktivRundaObj();
-      sattVp(a.vpOwn, a.vpOpp + 1);
-    });
-    document.getElementById('vpOwnInput').addEventListener('input', e => {
-      const a = hamtaAktivRundaObj();
-      sattVp(parseInt(e.target.value, 10), a.vpOpp);
-    });
-    document.getElementById('vpOppInput').addEventListener('input', e => {
-      const a = hamtaAktivRundaObj();
-      sattVp(a.vpOwn, parseInt(e.target.value, 10));
-    });
-
-    document.getElementById('reportFormBtn').addEventListener('click', () => {
-      const rapportText = byggMatchRapportText();
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(rapportText).catch(() => {});
-      }
-      sattStatus('Öppnar formulär – matchrapport kopierad: ' + rapportText);
-    });
-
-    document.querySelectorAll('.squad-tab').forEach(btn => {
-      btn.addEventListener('click', () => {
-        aktivFlik = Number(btn.dataset.slot);
-        sparaMatchState();
-        ritaAktivFlik();
-      });
-    });
-
-    lasMatchState();
-    uppdateraMatchUI();
-
-    fetch('cards.json', { cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error('HTTP ' + response.status);
-        return response.json();
-      })
-      .then(data => {
-        if (!Array.isArray(data) || data.length === 0) throw new Error('cards.json saknar kort');
-        kortbank = data;
-        fyllKortLista();
-
-        const params = new URLSearchParams(window.location.search);
-        const startCard = params.get('card');
-        const paramSlot = params.get('model') || params.get('slot');
-        const explicitSlot = paramSlot && /^[1-3]$/.test(paramSlot.trim()) ? Number(paramSlot.trim()) - 1 : null;
-
-        if (startCard) {
-          hanteraNfcEllerId(startCard, false, explicitSlot);
-        } else {
-          ritaAktivFlik();
-          sattStatus('Kortbank laddad (' + kortbank.length + ' kort). Skanna NFC för Modell 1, 2 eller 3.');
-        }
-      })
-      .catch(error => {
-        sattStatus('Fel vid laddning av cards.json: ' + error.message);
-      });
-
-    document.getElementById('scanBtn').addEventListener('click', () => {
-      slumpaFranKortbank('Slumpade och låste startkort till Modell ' + (aktivFlik + 1) + ' för matchen.');
-    });
-
-    document.getElementById('pickCardBtn').addEventListener('click', () => {
-      const valtId = document.getElementById('cardSelect').value;
-      if (!valtId) {
-        sattStatus('Välj ett kort i listan först.');
-        return;
-      }
-      hanteraNfcEllerId(valtId, true, aktivFlik);
-    });
-
-    document.getElementById('nfcBtn').addEventListener('click', async () => {
-      if (!('NDEFReader' in window)) {
-        sattStatus('Web NFC stöds inte i den här webbläsaren. Öppna appen via NFC-länk.');
-        return;
-      }
-      try {
-        const reader = new NDEFReader();
-        await reader.scan();
-        sattStatus('NFC aktiv – skanna taggar för Modell 1, 2 eller 3 (t.ex. M1, M2, M3)...');
-        reader.addEventListener('reading', ({ message }) => {
-          for (const record of message.records) {
-            const decoder = new TextDecoder(record.encoding || 'utf-8');
-            const text = decoder.decode(record.data);
-            hanteraNfcEllerId(text, false, null);
-            break;
-          }
-        });
-      } catch (err) {
-        sattStatus('Kunde inte starta NFC-läsning: ' + err.message);
-      }
-    });
-
-    document.getElementById('upgradeBtn').addEventListener('click', () => {
-      const plats = truppPlatser[aktivFlik];
-      const kort = hamtaKortMedId(plats.kortId);
-      if (!kort) return;
-      const maxNivaer = (kort.uppgraderingar || []).length;
-      if (plats.upplasta < maxNivaer) {
-        plats.upplasta++;
-        sparaMatchState();
-        ritaUppgraderingar();
-        uppdateraMatchUI();
-      }
-    });
-
-    document.getElementById('resetBtn').addEventListener('click', nollstallOchNyMatch);
-  </script>
-
-</body>
-</html>
+        document.getElementById('cardDesc').textContent = 'Skanna NFC för Modell
