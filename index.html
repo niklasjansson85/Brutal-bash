@@ -376,7 +376,7 @@
     let aktivRunda = 1;
     let rundData = skapaTommaRundor();
     let truppPlatser = skapaTomTrupp();
-    let matchKortLas = {}; // { [normaliseradTagNyckel]: kortId }
+    let matchKortLas = {};
     let glitchTimeoutId = null;
 
     function arMatchenSlut() {
@@ -548,11 +548,11 @@
       lockBtn.disabled = aktuell.locked;
       unlockBtn.disabled = !aktuell.locked;
 
-      // Slumpa nytt kort-knappen låses när aktiv plats redan är matchlåst eller matchen är slut
       const plats = truppPlatser[aktivFlik];
-      document.getElementById('scanBtn').disabled = slut || Boolean(plats && plats.matchLast);
-      document.getElementById('pickCardBtn').disabled = slut || Boolean(plats && plats.matchLast);
-      document.getElementById('cardSelect').disabled = slut || Boolean(plats && plats.matchLast);
+      const arLast = slut || Boolean(plats && plats.matchLast);
+      document.getElementById('scanBtn').disabled = arLast;
+      document.getElementById('pickCardBtn').disabled = arLast;
+      document.getElementById('cardSelect').disabled = arLast;
 
       ritaRundHistorik();
 
@@ -570,4 +570,187 @@
     }
 
     function bytRunda(nyRunda, lasForegaende = true) {
-      if (nyRunda < 1 || nyRunda > 5 || nyRunda === 
+      if (nyRunda < 1 || nyRunda > 5 || nyRunda === aktivRunda) return;
+      if (lasForegaende) {
+        hamtaAktivRundaObj().locked = true;
+      }
+      aktivRunda = nyRunda;
+      sparaMatchState();
+      uppdateraMatchUI();
+      sattStatus(arMatchenSlut()
+        ? 'Runda 5 är låst – matchen är avslutad. Klicka "Nollställ & Ny match" för ny slumpning.'
+        : 'Visar Runda ' + aktivRunda + '.');
+    }
+
+    function lasAktivRunda() {
+      const aktuell = hamtaAktivRundaObj();
+      aktuell.locked = true;
+      sparaMatchState();
+      uppdateraMatchUI();
+      sattStatus(aktivRunda === 5
+        ? 'Runda 5 låst – matchen är slut och alla matchkort är låsta tills ny match.'
+        : 'Runda ' + aktivRunda + ' låst med ' + aktuell.vpOwn + '–' + aktuell.vpOpp + ' VP.');
+    }
+
+    function lasUppAktivRunda() {
+      const aktuell = hamtaAktivRundaObj();
+      aktuell.locked = false;
+      sparaMatchState();
+      uppdateraMatchUI();
+      sattStatus('Runda ' + aktivRunda + ' upplåst för redigering.');
+    }
+
+    function sattVp(egen, motstandare) {
+      const aktuell = hamtaAktivRundaObj();
+      if (aktuell.locked) {
+        sattStatus('Runda ' + aktivRunda + ' är låst. Klicka "Lås upp runda" för att ändra VP.');
+        return;
+      }
+      aktuell.vpOwn = Math.max(0, Number.isFinite(egen) ? Math.floor(egen) : 0);
+      aktuell.vpOpp = Math.max(0, Number.isFinite(motstandare) ? Math.floor(motstandare) : 0);
+      sparaMatchState();
+      uppdateraMatchUI();
+    }
+
+    function uppdateraFlikKnappar() {
+      truppPlatser.forEach((plats, idx) => {
+        const btn = document.getElementById('tab-' + idx);
+        const hint = document.getElementById('tabHint-' + idx);
+        const kort = hamtaKortMedId(plats.kortId);
+        btn.classList.toggle('active', idx === aktivFlik);
+        hint.textContent = kort
+          ? ((kort.id ? kort.id + ' · ' : '') + (kort.namn || 'Kort') + (plats.matchLast ? ' 🔒' : ''))
+          : 'Inget kort';
+      });
+      uppdateraMatchUI();
+    }
+
+    function ritaUppgraderingar() {
+      const plats = truppPlatser[aktivFlik];
+      const aktivtKort = hamtaKortMedId(plats.kortId);
+      const lista = document.getElementById('upgradeList');
+      const raknare = document.getElementById('upgradeCounter');
+      const uppgraderingsKnapp = document.getElementById('upgradeBtn');
+
+      const uppgraderingar = (aktivtKort && Array.isArray(aktivtKort.uppgraderingar))
+        ? aktivtKort.uppgraderingar
+        : [];
+      lista.innerHTML = '';
+
+      uppgraderingar.forEach((text, index) => {
+        const li = document.createElement('li');
+        const arUpplast = index < plats.upplasta;
+        li.textContent = (arUpplast ? '✔ ' : '🔒 ') + text;
+        if (arUpplast) li.classList.add('unlocked');
+        lista.appendChild(li);
+      });
+
+      raknare.textContent = plats.upplasta + ' / ' + uppgraderingar.length + ' upplåsta';
+      uppgraderingsKnapp.disabled = !aktivtKort || plats.upplasta >= uppgraderingar.length;
+      uppgraderingsKnapp.textContent =
+        uppgraderingar.length > 0 && plats.upplasta >= uppgraderingar.length
+          ? 'Alla uppgraderingar upplåsta'
+          : 'Lås upp uppgradering';
+    }
+
+    function ritaAktivFlik() {
+      const plats = truppPlatser[aktivFlik];
+      const kort = hamtaKortMedId(plats.kortId);
+      const bildEl = document.getElementById('cardImage');
+      const badgeEl = document.getElementById('matchLockBadge');
+
+      uppdateraFlikKnappar();
+
+      if (!kort) {
+        bildEl.removeAttribute('src');
+        bildEl.style.display = 'none';
+        badgeEl.style.display = 'none';
+        document.getElementById('cardRarity').textContent = 'Modell ' + (aktivFlik + 1);
+        document.getElementById('cardName').textContent = 'Inget kort valt för Modell ' + (aktivFlik + 1);
+        document.getElementById('cardDesc').textContent = 'Skanna NFC (eller välj en gång om platsen är tom) för att aktivera och låsa matchens utrustning.';
+        document.getElementById('cardDisplay').style.display = 'block';
+        ritaUppgraderingar();
+        return;
+      }
+
+      if (kort.bild) {
+        bildEl.src = kort.bild;
+        bildEl.alt = kort.namn || 'Kortbild';
+        bildEl.style.display = 'block';
+      } else {
+        bildEl.removeAttribute('src');
+        bildEl.style.display = 'none';
+      }
+
+      badgeEl.style.display = plats.matchLast ? 'inline-block' : 'none';
+      document.getElementById('cardRarity').textContent =
+        'Modell ' + (aktivFlik + 1) +
+        (kort.id ? ' • ' + kort.id : '') +
+        (kort.raritet ? ' • ' + kort.raritet : '') +
+        (kort.typ ? ' • ' + kort.typ : '');
+      document.getElementById('cardName').textContent = kort.namn || 'Namnlöst kort';
+      document.getElementById('cardDesc').textContent = kort.grundtext || '';
+      document.getElementById('cardDisplay').style.display = 'block';
+
+      ritaUppgraderingar();
+    }
+
+    function tilldelaKortTillFlik(kort, flikIndex, nfcKey = null, matchLast = false) {
+      if (!kort) return;
+      const nyckel = nfcKey || ('slot-' + (flikIndex + 1));
+      const kortNyckel = kort.id || kort.namn;
+      if (matchLast) {
+        matchKortLas[nyckel] = kortNyckel;
+      }
+      truppPlatser[flikIndex] = {
+        kortId: kortNyckel,
+        upplasta: 0,
+        nfcKey: nyckel,
+        matchLast: Boolean(matchLast)
+      };
+      sparaMatchState();
+      if (flikIndex === aktivFlik) {
+        ritaAktivFlik();
+      } else {
+        uppdateraFlikKnappar();
+      }
+    }
+
+    function slumpaFranKortbank(anledningText) {
+      if (!Array.isArray(kortbank) || kortbank.length === 0) {
+        sattStatus('Inga kort hittades i cards.json.');
+        return;
+      }
+      if (arMatchenSlut()) {
+        sattStatus('Runda 5 är låst – matchen är slut. Nollställ för ny match.');
+        return;
+      }
+      const plats = truppPlatser[aktivFlik];
+      if (plats.matchLast) {
+        sattStatus('Modell ' + (aktivFlik + 1) + ' har redan ett matchlåst kort. Nollställ för ny match.');
+        return;
+      }
+      const slumpIndex = Math.floor(Math.random() * kortbank.length);
+      tilldelaKortTillFlik(kortbank[slumpIndex], aktivFlik, 'manual-slot-' + (aktivFlik + 1), true);
+      sattStatus(anledningText || ('Modell ' + (aktivFlik + 1) + ' fick och låste sitt matchkort.'));
+    }
+
+    function normaliseraNfcNyckel(rawText) {
+      const trimmed = String(rawText || '').trim();
+      try {
+        const url = new URL(trimmed);
+        const paramId = url.searchParams.get('card');
+        return (paramId || trimmed).toLowerCase();
+      } catch (_) {
+        return trimmed.toLowerCase();
+      }
+    }
+
+    function hanteraNfcEllerId(rawText, tillatManuellVal = false) {
+      if (!rawText) return;
+      const nyckel = normaliseraNfcNyckel(rawText);
+      const plats = truppPlatser[aktivFlik];
+
+      if (matchKortLas[nyckel]) {
+        const lastKort = hamtaKortMedId(matchKortLas[nyckel]);
+        if (lastKort) {
